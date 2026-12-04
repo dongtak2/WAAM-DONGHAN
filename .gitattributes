@@ -1,2 +1,7 @@
-# Preserve exact bytes of the frozen solver and SHA-256 manifest across Git checkouts.
-* -text
+* text=auto eol=lf
+
+*.stl binary
+*.png binary
+*.gif binary
+*.webp binary
+*.mp4 binary

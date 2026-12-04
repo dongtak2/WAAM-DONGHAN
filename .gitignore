@@ -1,13 +1,19 @@
-WAAM_Validator/
-__pycache__/
-*.pyc
 .venv/
-jobs_report/
-out/
-*_grade/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+.waam_cache/
+output/
+/tests/
 
-# Local outputs (preserve the six historical result CSVs)
-results/report_public_*.csv
-results/report_public_*.json
-*.zip
-.ipynb_checkpoints/
+# Preserve the six supplied public input fixtures in this integrated repository.
+!/tests/
+!/tests/**
+/tests/**/output/

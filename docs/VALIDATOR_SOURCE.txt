@@ -1,3 +1,0 @@
-256772344996ecc66c8a7cb44bcf72c7b70d3a79
-https://github.com/Ha-An/WAAM_Validator
-Local snapshot authoritative; verify hashes.

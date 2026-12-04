@@ -1,182 +1,293 @@
-# BAHS V5.6 — Multi-Robot WAAM Path Planning
+# WAAM Validator + BAHS V5.6
 
-**Budget-Aware Adaptive Hybrid Solver (BAHS)**
+이 저장소는 교수님의 [WAAM Validator v1.0.2](https://github.com/Ha-An/WAAM_Validator) 원본에 **BAHS (Budget-Aware Adaptive Hybrid Solver)** 경로 생성 알고리즘을 추가한 통합 프로젝트입니다. 원본 검증기 소스, 설정, 공개 STL, 문서, CLI/UI 및 설치 방식을 유지합니다. 기존 Validator 설명은 아래에 그대로 보존합니다.
 
-INE4107 IC-PBL | 3-Robot Wire Arc Additive Manufacturing (WAAM)
+## BAHS 알고리즘
 
-BAHS는 STL 형상과 공정 설정을 입력받아 세 로봇의 적층 경로와 시간별 작업 일정을 생성하는 규칙 기반 하이브리드 최적화 알고리즘이다. 형상 분석, 작업량 균형화, 그리디 스케줄링, 적응형 탐색을 결합하여 제조 Makespan을 최소화하는 것을 목표로 한다. 사전 학습 및 별도의 학습 데이터는 필요하지 않다.
+세 로봇의 WAAM 경로를 생성하고 제약을 만족하는 완성해 중 Makespan이 짧은 해를 선택하는 휴리스틱 기반 최적화 방식입니다. 학습 데이터나 사전 학습 모델은 필요하지 않습니다.
 
-## 1. 알고리즘 구성
+| 구성 | 역할 |
+| --- | --- |
+| Geometry / Greedy | STL 단면 분할, 적층 경로 생성, 작업 분배, 충돌 회피 |
+| CAPS | 예상 작업 완료 시간을 고려한 후보 우선순위 |
+| ACPC | 형상별 설정과 스케줄링 정책의 통합 탐색 |
+| ILS | 레이어 체크포인트에서 후속 경로 재계획 |
+| LACS | 레이어별 작업 분할 길이 적응 탐색 |
+| Adaptive Budget Allocation | 잔여 시간과 충돌 검사 예산에 따라 탐색 선택 |
 
-| 기법 | 설명 |
-|---|---|
-| Geometry & Toolpath Planning | STL 슬라이싱, 단면 형상 분석 및 적층 경로 생성 |
-| Workload Balancing | 로봇별 작업 영역 및 작업량 분배 |
-| CAPS (Completion-Aware Priority Scheduling) | 시작 가능 시각뿐 아니라 예상 작업 수행 시간을 고려하는 그리디 배차 |
-| ACPC (Adaptive Candidate-Policy Co-Optimization) | 형상별 설정 후보와 배차 정책을 함께 탐색하고 완성해를 평가 |
-| ILS (Incremental Local Search) | 레이어 체크포인트를 복원하여 병목 구간 이후를 부분 재계획 |
-| LACS (Layer-Adaptive Chunk Search) | 레이어별 작업 분할 길이를 적응적으로 조정 |
-| Adaptive Budget Allocation | 잔여 시간 및 충돌 검사 예산을 고려하여 후보 탐색과 국소 탐색을 제어 |
+최종 설정: `--reuse --ls 0 --hybrid --hybrid-reserve --budget 650000 --deadline 260`. 외부 경로 생성 제한은 모델당 300초입니다. 형상과 잔여 계산 예산에 따라 탐색 단계가 생략될 수 있습니다. 내부 260초는 목표이며 검사 예산은 휴리스틱 관리 값입니다.
 
-충돌 회피와 공정 제약을 고려하여 경로를 생성한다. 완성된 초기해를 확보한 뒤 개선 후보를 탐색하며, 전체 Makespan이 개선된 완성해를 채택한다. ILS와 LACS는 계산 예산과 형상 조건에 따라 수행되며 항상 적용되는 것은 아니다.
+## BAHS 공개 모델 성능
 
-```mermaid
-flowchart TD
-    A[STL / config.yaml] --> B[Geometry analysis and toolpath generation]
-    B --> C[Workload balancing and initial schedule]
-    C --> D[Candidate-policy search: ACPC / CAPS]
-    D --> E[Budget-aware refinement]
-    E --> F[ILS / LACS / eligible local search]
-    F --> G[Select best completed schedule]
-    G --> H[trajectory.csv]
-    H --> I[WAAM Validator]
+기존 Windows 검증 환경에서 실행한 3회 반복 실험 중 전체 Makespan이 가장 낮았던 2회차 실측값입니다. IoU는 전체 IoU이며, 계산 시간은 궤적 생성 시간(Validator 채점 시간 제외)입니다.
+
+| 모델 | Makespan (s) | 계산 시간 (s) | IoU | 충돌 | 결과 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 01 | 913.410 | 7.5 | 99.68% | 0 | PASS |
+| 02 | 1,386.926 | 35.5 | 99.66% | 0 | PASS |
+| 03 | 1,288.043 | 17.4 | 98.70% | 0 | PASS |
+| 04 | 27,248.555 | 251.1 | 99.95% | 0 | PASS |
+| 05 | 75,706.803 | 238.0 | 99.90% | 0 | PASS |
+| 06 | 5,315.275 | 2.9 | 99.61% | 0 | PASS |
+| 합계 | 111,859.012 | 552.4 | — | 0 | 6/6 PASS |
+
+3회 반복 18/18 PASS, 최대 모델별 생성 시간 251.1초, 충돌 0건. 실험 환경: Windows, Intel Core i7-1165G7, Python 3.11.9, 논리 CPU 1개. [실험 1](docs/bahs/V56_hybrid_public.csv), [실험 2](docs/bahs/hybrid_rep2.csv), [실험 3](docs/bahs/hybrid_rep3.csv).
+
+이 수치는 통합 이전 검증 기록입니다. 통합본에서의 재실행 결과가 아닙니다. 시간 기반 탐색 특성상 하드웨어, 부하 및 실행 환경에 따라 Makespan과 계산 시간이 달라질 수 있습니다. 미공개 모델 성능은 보장하지 않습니다. 전원 연결 여부에 대한 실행 제한은 없습니다.
+
+## BAHS 실행 방법 (Windows PowerShell)
+
+원본 Validator 설치 방법을 그대로 사용합니다. 저장소 루트에서 실행합니다.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock
+.\.venv\Scripts\python.exe -m pip install -e . --no-deps
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-### 최종 실행 설정
+공개 모델 전체 실행 및 검증:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_bahs.py public --output output/bahs/public01
+```
+
+결과는 `output/bahs/public01/01`~`06`에 저장되며 `benchmark.csv`가 같은 상위 폴더에 생성됩니다. 해당 출력 경로는 새 폴더여야 합니다. 다시 실행할 때에는 `public02`처럼 새 이름을 사용하십시오. `--output` 생략 시 실행별 고유 경로가 자동 생성됩니다.
+
+단일 형상 (입력 폴더에는 `config.yaml`, `target.stl` 필요):
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_bahs.py solve tests/01 output/bahs/single01 --validate
+```
+
+로컬 UI (공개 모델 실행 완료 후):
+
+```powershell
+.\.venv\Scripts\waam-validator.exe ui output/bahs/public01/01
+```
+
+브라우저 기본 주소: `http://127.0.0.1:8050`. 다른 모델은 마지막 `01`을 `02`~`06`으로 바꿔 실행합니다. 원본 Validator의 `check`, `run`, `ui` 명령을 변경하지 않았습니다. CPU affinity를 지원하는 환경에서 경로 생성은 기본적으로 논리 CPU 1개에 제한됩니다. 필요하면 `--cpu 2`처럼 지정할 수 있습니다. Linux에서는 `.venv/bin/python` 및 `.venv/bin/waam-validator`를 사용합니다.
+
+## 추가 파일 및 출처
+
+- `scripts/run_bahs.py`: 최종 BAHS 설정의 실행 및 공개 모델 평가 인터페이스
+- `scripts/bahs/`: 최종 검증된 솔버 모듈 (이전 릴리스와 동일한 바이트)
+- `docs/bahs/`: [설계](docs/bahs/DESIGN.md), [수도코드](docs/bahs/수도코드.md), 실측 CSV, 환경 기록, 소스 해시 및 [출처](docs/bahs/PROVENANCE.md)
+
+원본 `src/waam_validator/`, `tests/`, `examples/`, `config.yaml`, `pyproject.toml`, `requirements.lock`은 변경하지 않습니다. 공개 모델 입력을 Git에 포함하기 위한 `.gitignore` 예외만 추가했습니다.
+
+원본 Validator의 Apache-2.0 라이선스와 NOTICE를 유지합니다. 솔버의 기반 코드 출처와 신규 개발 범위는 [PROVENANCE](docs/bahs/PROVENANCE.md)에 명시되어 있습니다. 해당 기반 코드의 재사용 및 재배포 권한을 확인해야 하며 Validator의 라이선스가 자동 적용되지는 않습니다.
+
+---
+
+# WAAM Validator (v1.0.2)
+
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/)
+
+WAAM Validator는 세 대 로봇의 WAAM(DED) 작업 계획을 실행 전에 검증하는 Python
+3.11+ 도구입니다. 하나의 작업 폴더에서 `config.yaml`, `trajectory.csv`,
+`target.stl`을 읽고 다음을 계산합니다.
+
+![WAAM Validator 3D trajectory 및 XY Capsule Replay](docs/assets/waam-validator-replay.gif)
+
+- 원본 trajectory interval 기준 일정, 상태별 시간·거리·평균속도
+- Robot Base 기준 XY 평면 Reach 위반
+- Base–TCP 중심선을 폭이 있는 Capsule로 본 XY Arm Envelope 충돌과 TCP 반경 침범
+- 명목 비드 형상과 Target STL layer 단면의 Coverage, Underfill, Overfill, IoU
+
+현재 애플리케이션 버전은 `1.0.2`, 결과 JSON schema는 `4.0`입니다. Config 자체에는
+버전 필드가 없습니다.
+
+> 이 도구는 계획 단계의 기하 검증기입니다. 실제 관절·링크 자세, Z 방향 로봇 간
+> 회피, 지그·환경물, 열·용융풀·응력, 장비 운전 안전은 모델링하지 않습니다.
+
+## v1.0.2 변경 사항
+
+- 기본 셀(`config.yaml`)과 공개 모델 6개의 참조 설정(`tests/01`~`tests/06`)에
+  다음 형상 합격 기준을 적용했습니다.
+
+  | 지표 | 합격 기준 |
+  | --- | ---: |
+  | 전체 Coverage | 98% 이상 |
+  | 전체 IoU | 98% 이상 |
+  | 각 평가 레이어 IoU | 98% 이상 |
+  | 전체 Overfill | 3% 이하 |
+  | 실패 레이어 | 0개 |
+
+- 모든 조건을 동시에 충족해야 형상 PASS입니다. Overfill은 목표 밖 적층 체적을
+  목표 체적으로 나눈 값이며, 레이어별 Overfill 3% 상한을 별도로 추가한 것은 아닙니다.
+- 기준은 작업 폴더의 `config.yaml`에서 읽습니다. 패키지 업데이트만으로 기존 작업
+  설정이나 과거 평가 결과를 바꾸지 않습니다. 새 기준 판정은 갱신한 설정으로 다시
+  Validation해야 합니다. 별도 예제 셀의 설정도 자동으로 덮어쓰지 않습니다.
+- README와 설정·검증·결과·입력물 문서를 갱신했습니다. 결과 JSON schema는 `4.0`을 유지합니다.
+
+## v1.0.1 변경 사항
+
+- 기본 셀에서 Robot 2를 `+Y`, Robot 3을 `-Y` 방향에 배치하도록 Robot ID와 좌표의
+  대응 관계를 정리했습니다.
+- 기본 셀의 세 Robot 모두에 XY Reach 반경 `1,500 mm`를 적용했습니다.
+- 결과 JSON schema는 기존 `4.0`을 유지합니다.
+
+## 빠른 시작
+
+기본 셀과 6개 모델 참조 설정의 형상 합격 기준은 전체 Coverage **98% 이상**,
+전체 IoU **98% 이상**, 실패 레이어 **0개**입니다. 레이어별 합격 기준은
+IoU **98% 이상**이며 전체 Overfill 상한은 **3% 이하**입니다.
+기존 평가 결과는 당시 설정을 유지합니다. 자세한 내용은
+[형상 검증 설정](docs/config-reference.md#shape_validation-target-대비-적층-형상-합격-기준)을
+확인하십시오.
+
+Windows PowerShell 기준:
+
+```powershell
+cd C:\Github\WAAM_Validator
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.lock
+python -m pip install -e . --no-deps
+```
+
+입력 폴더는 정확히 다음 세 파일을 포함해야 합니다.
 
 ```text
---reuse --ls 0 --hybrid --hybrid-reserve --budget 650000 --deadline 260
+my_job/
+├── config.yaml
+├── trajectory.csv
+└── target.stl
 ```
-
-- 내부 탐색 시간 목표: 260초 (엄격한 상한은 아님)
-- 충돌 검사 탐색 예산: 650,000회 (휴리스틱 예산)
-- 외부 경로 생성 제한: 모델당 300초
-- 계산 자원: 논리 CPU 1개에 제한
-
-상세 설계: [DESIGN.md](docs/DESIGN.md) · [수도코드](docs/수도코드.md)
-
-## 2. 검증 결과
-
-WAAM Validator v1.0.2의 공개 모델 01~06을 대상으로 Windows에서 세 차례 반복 실험을 수행하였다. **18/18 PASS**, 충돌 0건, 최대 개별 경로 생성 시간 251.1초를 기록하였다.
-
-### 모델별 성능
-
-아래 수치는 전체 Makespan이 가장 낮았던 2회차 전체 실행 결과이다.
-
-| Model | Makespan (s) | Generation time (s) | IoU (%) | Collisions | Result |
-|:---:|---:|---:|---:|---:|:---:|
-| 01 | 913.410 | 7.5 | 99.68 | 0 | PASS |
-| 02 | 1,386.926 | 35.5 | 99.66 | 0 | PASS |
-| 03 | 1,288.043 | 17.4 | 98.70 | 0 | PASS |
-| 04 | 27,248.555 | 251.1 | 99.95 | 0 | PASS |
-| 05 | 75,706.803 | 238.0 | 99.90 | 0 | PASS |
-| 06 | 5,315.275 | 2.9 | 99.61 | 0 | PASS |
-| **Total** | **111,859.012** | **552.4** | — | **0** | **6/6 PASS** |
-
-- Makespan: 계획된 제조 작업의 완료 시간 (Validator 산출값)
-- Generation time: 경로 파일 생성에 소요된 실제 계산 시간 (설치 및 채점 시간 제외)
-- IoU: Validator가 산출한 전체 형상 정합도
-
-### 반복 실험
-
-| Run | Total makespan (s) | Total generation time (s) | Result |
-|:---:|---:|---:|:---:|
-| [1](results/V56_hybrid_public.csv) | 111,905.777 | 519.8 | 6/6 PASS |
-| [2](results/hybrid_rep2.csv) | 111,859.012 | 552.4 | 6/6 PASS |
-| [3](results/hybrid_rep3.csv) | 111,905.777 | 512.4 | 6/6 PASS |
-
-최소 전체 IoU는 98.70%이며, 모든 반복 실험에서 모델별 경로 생성 시간 300초 이내를 충족하였다. 최종 로컬 제출 폴더에서도 사용자 확인 기준 01~06 모두 PASS를 확인하였다. 위 수치는 저장된 반복 실험 CSV에 근거하며, 별도의 최종 폴더 재검증 수치와 혼합하지 않았다.
-
-## 3. 실행 환경 및 설치
-
-- Python 3.11.9
-- Windows, 논리 CPU 2번 사용, AC 전원 연결 (기록된 실험 조건)
-- WAAM Validator 1.0.2
-- Python 의존성: [requirements_frozen.txt](requirements_frozen.txt)
-
-저장소 루트에서 실행한다. `WAAM_Validator/`는 별도로 준비해야 한다. 이미 검증된 Validator 소스가 있다면 가상환경을 제외하고 복사한다. 없다면 접근 권한이 있는 경우 다음 명령으로 지정된 버전을 준비한다.
 
 ```powershell
-git clone https://github.com/Ha-An/WAAM_Validator.git WAAM_Validator
-git -C WAAM_Validator checkout --detach 256772344996ecc66c8a7cb44bcf72c7b70d3a79
+# 빠른 입력 검사
+waam-validator check .\my_job
+
+# 전체 Validation
+waam-validator run .\my_job
+
+# 로컬 UI
+waam-validator ui .\my_job
 ```
 
-Validator 소스 및 공개 입력 파일은 `docs/VALIDATOR_SHA256.json`과 일치해야 한다. 불일치 시 기존 검증에 사용한 소스를 확보한다.
+UI는 `입력 준비 → Validation 진행 → 결과` 순서로 한 작업을 끝까지 처리합니다.
+브라우저는 기본적으로 `http://127.0.0.1:8050`에서 열립니다.
 
-새 가상환경 설치:
+## 애플리케이션 화면
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\setup.ps1
+입력 폴더를 확인하면 세 파일의 상태와 사전검사 결과가 나타납니다. 이어서 Target,
+Robot Base·Home, XY Reach와 전체 trajectory를 한 좌표계에서 확인할 수 있습니다.
+
+![입력 확인이 완료된 WAAM Validator 입력 준비 화면](docs/assets/ui-input-ready.png)
+
+![Target STL, 로봇 배치, XY Reach와 trajectory를 함께 표시한 3D 작업 공간](docs/assets/ui-workspace-preview.png)
+
+로봇별 Gantt는 Deposition·Travel·Wait·완료 후 비활성을 실제 시간축에 표시합니다.
+같은 입력에서 상태 시간 비율, 경로 길이와 XY Reach 사용률도 함께 확인합니다.
+
+| 로봇 작업 일정 | Trajectory 통계 |
+| --- | --- |
+| ![로봇별 작업 상태 Gantt](docs/assets/ui-schedule-gantt.png) | ![로봇별 시간, 거리와 XY Reach 통계](docs/assets/ui-trajectory-statistics.png) |
+
+Validation이 끝나면 최종 상태와 검사별 PASS/FAIL, 경고·실패 원인 및 세부 결과를
+한 화면에서 확인할 수 있습니다.
+
+| PASS 결과 | FAIL 결과와 실패 원인 |
+| --- | --- |
+| ![모든 핵심 검사가 통과된 Validation 결과](docs/assets/ui-validation-pass.png) | ![XY Reach, 충돌과 형상 검사가 실패한 Validation 결과](docs/assets/ui-validation-result.png) |
+
+## 입력 핵심 규칙
+
+Trajectory 헤더는 정확히 아래와 같아야 합니다.
+
+```csv
+robot_id,time_s,x_mm,y_mm,z_mm,mode
 ```
 
-Python 3.11.9 실행 파일을 직접 지정해야 하는 경우 `-Python` 옵션을 사용한다. 기존 독립 가상환경이 정상 설치되어 있으면 재설치할 필요가 없다.
+`robot_id`는 `1`, `2`, `3`을 모두 포함합니다. 좌표와 STL은 같은 World 좌표계의
+밀리미터 단위입니다. 각 행의 `mode`는 해당 행부터 다음 행까지의 상태입니다.
+XY Reach는 `sqrt((TCP_x-Base_x)^2 + (TCP_y-Base_y)^2)`로 판정하며 TCP와 Base의
+Z 좌표는 Reach 계산에 사용하지 않습니다.
 
-> Windows PowerShell에서 설치 마지막 단계에 `NameError: name 'tools' is not defined`가 발생하면, 패키지 설치 자체가 성공했는지 확인하고 아래 명령으로 환경 검증을 수행한다. 해시 검사 오류가 있으면 원인을 해결한 후 실행한다.
+| 값 | 전체 이름 | 의미 |
+| --- | --- | --- |
+| `D` | Deposition | 재료를 적층하며 이동 |
+| `T` | Travel | 적층 없이 이동 |
+| `W` | Wait | 허용 오차 안에서 위치를 유지 |
 
-```powershell
-$py = '.\WAAM_Validator\.venv\Scripts\python.exe'
-& $py -m pip check
-@'
-import sys
-sys.path.insert(0, 'tools')
-from submission_common import verify
-verify()
-print('Environment verification: PASS')
-'@ | & $py -
-```
+정확한 생성 계약은 [입력물 인터페이스](docs/WAAM_Validator_입력물_인터페이스.md),
+모든 설정값은 [Config 참조](docs/config-reference.md)를 확인하십시오.
 
-## 4. 실행 및 평가
+## 공개 테스트 모델
 
-### 공개 모델 01~06 일괄 검증
+저장소의 `tests/01–06`에는 서로 다른 경로·레이어·형상 특성을 가진 공개 검토용
+`config.yaml`과 `target.stl`이 포함됩니다. 아래 치수는 각 STL의 World XYZ 축에
+정렬된 bounding box 크기이며 단위는 mm입니다.
 
-```powershell
-.\WAAM_Validator\.venv\Scripts\python.exe tools\run_public.py --cpu 2
-```
+![WAAM Validator 공개 테스트 모델 6종](docs/assets/public-test-models.png)
 
-특정 모델만 실행하려면 `--models 01,02`와 같이 지정한다. CPU 2를 사용할 수 없는 환경에서는 `--cpu`를 생략하면 사용 가능한 논리 CPU가 선택된다.
+| 폴더 | 형상 | X × Y × Z [mm] |
+| --- | --- | ---: |
+| `tests/01` | Honeycomb 구조 | 226.238 × 217.983 × 12 |
+| `tests/02` | Spiral 구조 | 351.385 × 324.791 × 16 |
+| `tests/03` | Triangular truss | 358 × 303 × 12 |
+| `tests/04` | Motor inner | 457.959 × 457.959 × 100 |
+| `tests/05` | Twisted triangular shell | 765.698 × 800 × 700 |
+| `tests/06` | Angle frame bracket | 126 × 190 × 102 |
 
-- 생성 궤적: `jobs_report/<timestamp>/<model>/`
-- 성능 기록: `results/report_public_*.csv` 및 해당 JSON 메타데이터
+이 모델들은 형상 다양성에 대한 입력·전처리·검증 동작을 확인하기 위한 예제입니다.
+특정 장비에서의 실제 제작 가능성이나 공정 품질을 보증하는 인증 데이터는 아닙니다.
 
-### 단일 모델 경로 생성 및 검증
+## 결과
 
-```powershell
-.\WAAM_Validator\.venv\Scripts\python.exe src\export_waam.py --scenario WAAM_Validator\tests\01 --output out\01 --cpu 2
-```
+기본 실행은 매번 `my_job/output/YYYY-MM-DD_HHMMSS/`에 다음 핵심 파일만 생성합니다.
 
-입력 폴더에는 `target.stl`, `config.yaml`이 필요하다. 출력 경로는 존재하지 않는 새 폴더를 지정한다. `trajectory.csv`를 생성하고 기본적으로 Validator의 `check` 및 `run`을 수행한다. 최종 BAHS 옵션은 자동 적용된다. `solve.py`를 옵션 없이 직접 실행하면 최종 BAHS 실행 설정과 다를 수 있다.
+| 파일 | 내용 |
+| --- | --- |
+| `summary.json` | schema 4.0 최종 판정, 핵심 지표, 구조화된 issues |
+| `validation_report.md` | 사람이 읽는 결과 보고서 |
+| `robot_metrics.csv` | 상태 시간, 완료 후 비활성, 거리·속도·XY Reach |
+| `collision_events.csv` | 충돌 종류·pair·시간·거리·안전 여유 |
+| `layer_metrics.csv` | layer별 면적과 형상 지표 |
+| `run.log` | 실행 단계와 계산 요약 |
+| `validation_inputs.json` | 세 입력 파일의 SHA-256 지문과 Validation 당시 Config |
 
-### WAAM Validator 로컬 UI
+정적 PNG는 만들지 않습니다. `deposited.stl`과 self-contained `replay.html`은
+Validation 결과 화면에서 예상 시간·용량을 확인한 뒤 필요한 것만 생성합니다. 생성
+중 상태 파일은 결과 목록에 노출되지 않는 `.waam_state/`에 저장됩니다.
 
-```powershell
-.\WAAM_Validator\.venv\Scripts\waam-validator.exe ui out\01
-```
+정상적인 판정 불합격은 `FAIL`이며 계산 결과를 모두 저장합니다. 입력·형상 파싱 또는
+계산 자체를 완료할 수 없을 때만 `ERROR`입니다. 종료 코드는 PASS `0`, FAIL `1`,
+입력 `2`, Target `3`, 계산 `4`, 출력 `5`입니다.
 
-브라우저에서 `http://127.0.0.1:8050`에 접속한다. 다른 모델은 해당 궤적이 생성된 작업 폴더를 지정하여 실행한다.
+`--headless`와 `--replay`는 기존 자동화가 바로 깨지지 않도록 CLI에서만 수용하지만
+폐기 예정입니다. 두 옵션 모두 기본 경량 Validation 동작을 바꾸지 않으며 안내를
+stderr에 출력합니다. Replay는 UI에서 주문 생성하십시오.
 
-### Google Colab / Linux
+## 문서
 
-[tools/colab_run.ipynb](tools/colab_run.ipynb)를 참고한다. CPU 런타임에서 `--portable` 모드를 사용하며, Windows와 다른 환경에서의 성능은 별도로 측정한다.
+| 문서 | 내용 |
+| --- | --- |
+| [설치 및 시작](docs/getting-started.md) | 설치, CLI와 UI 실행 |
+| [입력물 인터페이스](docs/WAAM_Validator_입력물_인터페이스.md) | 경로 생성 알고리즘의 출력 계약 |
+| [Config 참조](docs/config-reference.md) | 모든 Config 필드와 제약 |
+| [검증 방법](docs/validation-method.md) | 일정·XY Reach·Capsule·형상 계산과 한계 |
+| [UI 안내](docs/ui-guide.md) | 세 화면과 추가 산출물 생성 |
+| [결과 참조](docs/results-reference.md) | schema 4.0 JSON/CSV 필드와 해석 |
+| [Python API](docs/python-api.md) | 공개 함수와 진행 콜백 |
+| [개발자 안내](docs/development.md) | 구조, 테스트, 품질 검사 |
+| [버전 관리](docs/versioning.md) | 앱·Config·결과 schema 관계 |
 
-## 5. 저장소 구조
+## 설계 원칙
 
-```text
-src/                    # 경로 생성 및 최적화 소스코드
-  solve.py              # 최종 Solver
-  export_waam.py        # 단일 모델 실행 인터페이스
-  schedule_v8.py        # 로봇 스케줄링 및 충돌 회피
-  hybrid_search.py      # 후보·정책 탐색 및 예산 배분
-  candidate_policy.py   # 후보 정책 탐색 지원
-  incremental_ls.py     # 증분 국소 탐색 지원
-  adaptive_chunk.py     # 적응형 Chunk 탐색 지원
-tools/                  # 설치, 공개 평가, Colab 실행
-docs/                   # 설계, 수도코드, 환경 및 파일 해시
-data/                   # 입력 데이터 규격
-results/                # 실험 결과 CSV
-archive/upstream/       # 출처 관련 자료
-requirements_frozen.txt # 의존성 버전
-```
+- 원본 입력은 수정하거나 복사하지 않습니다.
+- 시간·거리 통계는 충돌용 adaptive sample이 아닌 원본 interval로 계산합니다.
+- Preview downsampling과 Gantt binning은 판정 수치에 영향을 주지 않습니다.
+- 각 실행은 새 output 폴더를 사용하고 기존 결과를 덮어쓰지 않습니다.
+- UI는 유휴·입력·결과 화면에서 polling하지 않고 실행 중에만 작은 상태 파일을 읽습니다.
+- 기본 UI는 인증 없는 로컬 도구이므로 `127.0.0.1` 밖으로 노출하지 않습니다.
 
-## 6. 재현성 및 사용 범위
+## 라이선스
 
-- 고정 Solver 소스: `fc7fac37626674726ea289dda636611e4ad7542d`
-- 시간 기반 탐색으로 동일 형상에서도 탐색 범위, Makespan 및 계산 시간이 달라질 수 있다. 공개 모델 이외의 형상과 Colab 환경에서의 성능은 아직 검증되지 않았다.
-- 실행 전 `docs/SHA256.json`과 `docs/VALIDATOR_SHA256.json`을 검사한다. `.gitattributes`는 Git 줄바꿈 변환으로 인한 해시 불일치를 방지한다. Validator와 가상환경은 저장소에 포함하지 않는다.
+WAAM Validator는 [Apache License 2.0](LICENSE)으로 배포됩니다.
 
-## 7. Credits
-
-- 기반 구현: [waam-icpbl](https://github.com/hosukim03/waam-icpbl) (`60fb987`) — 형상 처리, 경로 생성, 그리디 스케줄링, 충돌 검사 등의 기반 기능 활용
-- BAHS 확장: CAPS, ACPC, ILS, LACS 및 Adaptive Budget Allocation
-- 외부 검증 도구: [WAAM Validator](https://github.com/Ha-An/WAAM_Validator) v1.0.2
-
-기반 코드 및 외부 검증 도구의 사용·재배포는 원저작자 허가와 수업 규정을 따른다. 원저작자의 라이선스 또는 사용 허가를 확인하기 전에는 공개 재배포하지 않는다.
+Copyright 2026 Yosep Oh, AIIS Lab, Hanyang University ERICA.
+저작권 및 귀속 고지는 [NOTICE](NOTICE)를 확인하십시오.
