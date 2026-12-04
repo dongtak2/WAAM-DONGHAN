@@ -1,6 +1,6 @@
 # WAAM Validator + BAHS V5.6
 
-이 저장소는 교수님의 [WAAM Validator v1.0.2](https://github.com/Ha-An/WAAM_Validator) 원본에 **BAHS (Budget-Aware Adaptive Hybrid Solver)** 경로 생성 알고리즘을 추가한 통합 프로젝트입니다. 원본 검증기 소스, 설정, 공개 STL, 문서, CLI/UI 및 설치 방식을 유지합니다. 기존 Validator 설명은 아래에 그대로 보존합니다.
+
 
 ## BAHS 알고리즘
 
