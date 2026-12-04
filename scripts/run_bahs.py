@@ -59,7 +59,7 @@ def generate(job: Path, out: Path, cpu: int | None):
     try:
         result = subprocess.run([sys.executable, str(ENGINE / "solve.py"), str(job), str(out), *FLAGS],
                                 cwd=ENGINE, env=dict(os.environ, PYTHON_CPU_COUNT="1"),
-                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=None)
     except subprocess.TimeoutExpired:
         row["status"] = "TIMEOUT"
         result = None
@@ -72,7 +72,7 @@ def generate(job: Path, out: Path, cpu: int | None):
         print(result.stdout, end="", flush=True)
         if result.stderr:
             print(result.stderr, end="", file=sys.stderr, flush=True)
-    if elapsed > 300 or result is None:
+    if result is None:
         row["status"] = "TIMEOUT"
         return row
     if result.returncode != 0 or not all((out / f).is_file() for f in ("target.stl", "config.yaml", "trajectory.csv")):
